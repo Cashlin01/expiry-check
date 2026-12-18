@@ -273,12 +273,14 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbyb2srLt-fbGEzpWy2hQ9tI
 const EXPIRY_MONTHS = 6;           // 即期標準：效期剩 6 個月內（含）
 const MASTER_MAX_AGE_H = 12;       // 主檔快取多久重新下載
 const DEFAULT_STORE = '文心貓店';  // 門市下拉選單預設選取
-const FALLBACK_STORES = ['文心貓店', '文心犬店', '忠明', '公益', '大里', '水湳', '復中', '八德', '南港', '新莊']; // 連不上後端時使用
+const STORE_CODE = (new URLSearchParams(location.search).get('s') || 'wx').trim().toLowerCase();  // 門市代碼：每家門市一個連結 ?s=代碼（對照表在共用資料庫的「門市清單」）
+const FALLBACK_STORES = STORE_CODE !== 'wx' ? [] : ['文心貓店', '文心犬店', '忠明', '公益', '大里', '水湳', '復中', '八德', '南港', '新莊']; // 連不上後端時使用
 
 const $ = id => document.getElementById(id);
 const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  key(k) { return STORE_CODE === 'wx' ? k : STORE_CODE + '_' + k; },  // 各門市分開存登入與暫存資料
+  get(k, d) { try { const v = localStorage.getItem(this.key(k)); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(this.key(k), JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
 const api = () => { const u = new URLSearchParams(location.search).get('api'); if (u) store.set('apiUrl', u); return store.get('apiUrl', '') || API_URL; };
 let AUTH = store.get('auth', null);
@@ -305,14 +307,14 @@ function ask(title, msg, yes = '確定', no = '取消') {
 }
 async function getJSON(params) {
   const u = api(); if (!u || u.startsWith('PASTE')) throw new Error('尚未設定後端網址');
-  const r = await fetch(u + '?' + new URLSearchParams({ ...params, ...(AUTH ? { name: AUTH.name, pin: AUTH.pin } : {}) }), { redirect: 'follow' });
+  const r = await fetch(u + '?' + new URLSearchParams({ ...params, s: STORE_CODE, ...(AUTH ? { name: AUTH.name, pin: AUTH.pin } : {}) }), { redirect: 'follow' });
   const t = await r.text(); let j;
   try { j = JSON.parse(t); } catch (e) { throw new Error('後端回傳的不是資料，請確認 Apps Script 部署時「誰可以存取」選「所有人」，且網址結尾是 /exec'); }
   if (!j.ok) { const m = String(j.error || '讀取失敗').replace(/^Error:\s*/, ''); if (m.startsWith('AUTH:')) { const msg = m.slice(5).trim(); if (params.action !== 'login') authFail(msg); throw new Error(msg); } throw new Error(m.replace(/^PERM:\s*/, '')); }
   return j;
 }
 async function postJSON(body) {
-  const r = await fetch(api(), { method: 'POST', body: JSON.stringify({ ...body, auth: AUTH ? { name: AUTH.name, pin: AUTH.pin } : null }), redirect: 'follow' });
+  const r = await fetch(api(), { method: 'POST', body: JSON.stringify({ ...body, s: STORE_CODE, auth: AUTH ? { name: AUTH.name, pin: AUTH.pin } : null }), redirect: 'follow' });
   const j = await r.json();
   if (!j.ok) { const m = String(j.error || '寫入失敗').replace(/^Error:\s*/, ''); if (m.startsWith('AUTH:')) { authFail(m.slice(5).trim()); throw new Error(m.slice(5).trim()); } throw new Error(m.replace(/^PERM:\s*/, '')); }
   return j;
