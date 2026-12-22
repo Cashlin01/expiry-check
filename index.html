@@ -473,11 +473,11 @@ function renderProgress() {
   renderShelfGrid();
   renderSync();
 }
-// 貨架按鈕：依貨架號碼去掉尾端數字分組（1A01 → 1A）
+// 貨架按鈕分組：有填「區域名稱」就用區域名稱；否則號碼尾端有數字的依前綴分（1A01 → 1A）；純字母（A、B…）全部同一區
 function renderShelfGrid() {
   const all = shelvesForStore(S.store), dm = doneMap(), groups = new Map();
-  all.forEach(s => { const c = String(s[1]).trim(); if (!c) return; const g = c.replace(/\d+$/, '') || '貨架'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); });
-  $('shelf-grid').innerHTML = groups.size ? [...groups].map(([g, cs]) => `<div class="sgrp"><div class="sgrp-t">${esc(g)}</div><div class="sgrid">${cs.map(c => {
+  all.forEach(s => { const c = String(s[1]).trim(); if (!c) return; const g = String(s[2] || '').trim() || (/\d$/.test(c) ? c.replace(/\d+$/, '') : '') || '貨架'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); });
+  $('shelf-grid').innerHTML = groups.size ? [...groups].map(([g, cs]) => `<div class="sgrp">${groups.size > 1 ? `<div class="sgrp-t">${esc(g)}</div>` : ''}<div class="sgrid">${cs.map(c => {
     const r = dm.get(c.toUpperCase()), q = r && r.time === '待上傳';
     return `<button class="sbtn${r ? (q ? ' queued' : ' done') : ''}" data-shelf="${esc(c)}">${r && !q ? '✓ ' : ''}${esc(c)}${r ? `<small>${esc(q ? '待上傳' : (r.staff || '已盤'))}</small>` : ''}</button>`;
   }).join('')}</div></div>`).join('') : '<p class="muted">此門市尚未設定貨架主檔</p>';
