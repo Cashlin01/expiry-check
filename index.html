@@ -51,6 +51,12 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),li
 .chip.warn{background:var(--warn-soft);color:var(--warn)}
 .chip.bad{background:var(--bad-soft);color:var(--bad)}
 .chip.gray{background:#F0EDE8;color:var(--sub)}
+.sgrp{margin-top:12px}.sgrp-t{font-size:12px;color:var(--sub);margin:0 0 6px 2px;letter-spacing:.05em}
+.sgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.sbtn{font:inherit;font-size:15px;font-weight:600;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 4px;text-align:center;line-height:1.25;cursor:pointer;min-height:48px}
+.sbtn small{display:block;font-size:10px;font-weight:400;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbtn.done{background:var(--soft);border-color:#C9D1BD;color:var(--accent-d)}
+.sbtn.queued{background:var(--warn-soft);border-color:#EBCDB8;color:var(--warn)}
 .item{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}
 .item .main{flex:1;min-width:0}
 .item .name{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis}
@@ -147,9 +153,12 @@ th{color:var(--sub);font-weight:500}
 <!-- ================= 掃貨架 ================= -->
 <section id="v-pick" class="wrap hidden">
   <div class="bar"><span><b id="p-staff"></b>・<span id="p-store"></span>・<span id="p-date"></span></span><button class="link" id="b-change">變更</button></div>
-  <h1>掃描貨架條碼</h1>
-  <button class="btn big" id="b-scan-shelf">開啟相機掃描貨架</button>
-  <div class="row" style="margin-top:12px">
+  <h1>選擇貨架</h1>
+  <p class="muted" style="margin:-4px 0 0">點貨架號碼開始盤點；綠色＝今天已盤，橘色＝待上傳</p>
+  <div id="shelf-grid"></div>
+  <h2>或掃描貨架條碼</h2>
+  <button class="btn ghost" id="b-scan-shelf" style="width:100%">開啟相機掃描貨架</button>
+  <div class="row" style="margin-top:10px">
     <input id="f-shelf" placeholder="或手動輸入，如 1A01" autocapitalize="characters" style="flex:2">
     <button class="btn ghost" id="b-shelf-go" style="flex:1">確定</button>
   </div>
@@ -461,8 +470,19 @@ function renderProgress() {
   $('pg-bar').style.width = all.length ? (done / all.length * 100) + '%' : '0';
   const mine = [...dm.values()].filter(r => r.staff === S.staff).map(r => r.shelf);
   $('pg-mine').textContent = mine.length ? `你今天已盤：${mine.join('、')}` : '你今天還沒有盤點紀錄';
+  renderShelfGrid();
   renderSync();
 }
+// 貨架按鈕：依貨架號碼去掉尾端數字分組（1A01 → 1A）
+function renderShelfGrid() {
+  const all = shelvesForStore(S.store), dm = doneMap(), groups = new Map();
+  all.forEach(s => { const c = String(s[1]).trim(); if (!c) return; const g = c.replace(/\d+$/, '') || '貨架'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); });
+  $('shelf-grid').innerHTML = groups.size ? [...groups].map(([g, cs]) => `<div class="sgrp"><div class="sgrp-t">${esc(g)}</div><div class="sgrid">${cs.map(c => {
+    const r = dm.get(c.toUpperCase()), q = r && r.time === '待上傳';
+    return `<button class="sbtn${r ? (q ? ' queued' : ' done') : ''}" data-shelf="${esc(c)}">${r && !q ? '✓ ' : ''}${esc(c)}${r ? `<small>${esc(q ? '待上傳' : (r.staff || '已盤'))}</small>` : ''}</button>`;
+  }).join('')}</div></div>`).join('') : '<p class="muted">此門市尚未設定貨架主檔</p>';
+}
+$('shelf-grid').onclick = e => { const b = e.target.closest('.sbtn'); if (b) onShelfCode(b.dataset.shelf); };
 $('b-refresh').onclick = () => { flushQueue(); loadRemote(); toast('已更新'); };
 $('b-scan-shelf').onclick = () => openScanner('掃描貨架條碼', onShelfCode);
 $('b-shelf-go').onclick = () => onShelfCode($('f-shelf').value);
