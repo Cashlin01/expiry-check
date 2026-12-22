@@ -57,6 +57,10 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),li
 .sbtn small{display:block;font-size:10px;font-weight:400;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sbtn.done{background:var(--soft);border-color:#C9D1BD;color:var(--accent-d)}
 .sbtn.queued{background:var(--warn-soft);border-color:#EBCDB8;color:var(--warn)}
+.mapbox{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px;margin-top:12px}.mapbox svg{width:100%;height:auto;display:block}
+.ms{cursor:pointer}.ms rect{fill:#fff;stroke:#BFB6A8;stroke-width:1}.ms text{font-size:11px;font-weight:700;fill:var(--ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.ms.done rect{fill:#DCE5D0;stroke:var(--accent)}.ms.done text{fill:var(--accent-d)}.ms.queued rect{fill:var(--warn-soft);stroke:var(--warn)}.ms.queued text{fill:var(--warn)}.ms.off{cursor:default;opacity:.35}
+.ml{font-size:10px;fill:var(--sub);text-anchor:middle;dominant-baseline:central}
 .item{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}
 .item .main{flex:1;min-width:0}
 .item .name{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis}
@@ -155,6 +159,7 @@ th{color:var(--sub);font-weight:500}
   <div class="bar"><span><b id="p-staff"></b>・<span id="p-store"></span>・<span id="p-date"></span></span><button class="link" id="b-change">變更</button></div>
   <h1>選擇貨架</h1>
   <p class="muted" style="margin:-4px 0 0">點貨架號碼開始盤點；綠色＝今天已盤，橘色＝待上傳</p>
+  <div id="shelf-map"></div>
   <div id="shelf-grid"></div>
   <h2>或掃描貨架條碼</h2>
   <button class="btn ghost" id="b-scan-shelf" style="width:100%">開啟相機掃描貨架</button>
@@ -283,6 +288,10 @@ const EXPIRY_MONTHS = 6;           // 即期標準：效期剩 6 個月內（含
 const MASTER_MAX_AGE_H = 12;       // 主檔快取多久重新下載
 const DEFAULT_STORE = '文心貓店';  // 門市下拉選單預設選取
 const STORE_CODE = (new URLSearchParams(location.search).get('s') || 'wx').trim().toLowerCase();  // 門市代碼：每家門市一個連結 ?s=代碼（對照表在共用資料庫的「門市清單」）
+// 賣場平面圖（有設定的門市才顯示）：shelves 為各貨架 [x, y, 寬, 高]；deco 為不可點的區域 [x, y, 寬, 高, 顏色, 文字]
+const STORE_MAPS = {
+  dl: {"w":395,"h":535,"shelves":{"P":[5,73,200,16],"B":[208,10,162,17],"A":[373,30,19,480],"O":[2,95,16,320],"N":[60,120,11,297],"M":[71,120,11,297],"L":[108,120,11,297],"K":[119,120,11,297],"J":[156,120,11,297],"I":[167,120,11,297],"H":[205,120,11,297],"G":[216,120,12,297],"F":[252,60,14,357],"E":[266,60,14,357],"D":[310,60,14,357],"C":[324,60,14,357],"Q":[5,473,77,57],"R":[88,480,77,35],"S":[192,470,80,55]},"deco":[[0,0,205,73,"#F0EDE8","WC／倉庫"],[332,467,37,62,"#F8EDE5","貓砂"]],"labels":[[305,527,"入口"]]}
+};
 const FALLBACK_STORES = STORE_CODE !== 'wx' ? [] : ['文心貓店', '文心犬店', '忠明', '公益', '大里', '水湳', '復中', '八德', '南港', '新莊']; // 連不上後端時使用
 
 const $ = id => document.getElementById(id);
@@ -470,6 +479,7 @@ function renderProgress() {
   $('pg-bar').style.width = all.length ? (done / all.length * 100) + '%' : '0';
   const mine = [...dm.values()].filter(r => r.staff === S.staff).map(r => r.shelf);
   $('pg-mine').textContent = mine.length ? `你今天已盤：${mine.join('、')}` : '你今天還沒有盤點紀錄';
+  renderShelfMap();
   renderShelfGrid();
   renderSync();
 }
@@ -482,6 +492,19 @@ function renderShelfGrid() {
     return `<button class="sbtn${r ? (q ? ' queued' : ' done') : ''}" data-shelf="${esc(c)}">${r && !q ? '✓ ' : ''}${esc(c)}${r ? `<small>${esc(q ? '待上傳' : (r.staff || '已盤'))}</small>` : ''}</button>`;
   }).join('')}</div></div>`).join('') : '<p class="muted">此門市尚未設定貨架主檔</p>';
 }
+function renderShelfMap() {
+  const mp = STORE_MAPS[STORE_CODE], box = $('shelf-map');
+  if (!mp) { box.innerHTML = ''; return; }
+  const dm = doneMap(), have = new Set(shelvesForStore(S.store).map(s => String(s[1]).trim().toUpperCase()));
+  const deco = (mp.deco || []).map(([x, y, w, h, f, t]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${f}"/><text class="ml" x="${x + w / 2}" y="${y + h / 2}">${esc(t)}</text>`).join('');
+  const lab = (mp.labels || []).map(([x, y, t]) => `<text class="ml" x="${x}" y="${y}">${esc(t)}</text>`).join('');
+  const sh = Object.entries(mp.shelves).map(([c, [x, y, w, h]]) => {
+    const u = c.toUpperCase(), r = dm.get(u), q = r && r.time === '待上傳';
+    return `<g class="ms${!have.has(u) ? ' off' : r ? (q ? ' queued' : ' done') : ''}" data-shelf="${esc(c)}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5"/><text x="${x + w / 2}" y="${y + h / 2}">${esc(c)}</text></g>`;
+  }).join('');
+  box.innerHTML = `<div class="mapbox"><svg viewBox="-4 -4 ${mp.w + 8} ${mp.h + 8}"><rect x="0" y="0" width="${mp.w}" height="${mp.h}" fill="none" stroke="#8A837A" stroke-width="1.5" rx="2"/>${deco}${lab}${sh}</svg></div>`;
+}
+$('shelf-map').onclick = e => { const g = e.target.closest('.ms'); if (g && !g.classList.contains('off')) onShelfCode(g.dataset.shelf); };
 $('shelf-grid').onclick = e => { const b = e.target.closest('.sbtn'); if (b) onShelfCode(b.dataset.shelf); };
 $('b-refresh').onclick = () => { flushQueue(); loadRemote(); toast('已更新'); };
 $('b-scan-shelf').onclick = () => openScanner('掃描貨架條碼', onShelfCode);
